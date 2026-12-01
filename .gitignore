@@ -1,0 +1,26 @@
+# Build output and local run data
+.gradle/
+build/
+donut-client/.gradle/
+donut-client/build/
+donut-client/run/
+donut-client/logs/
+donut-client/docs/screenshots/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Freebuff workspace metadata
+.freebuff/
+
+# Third-party reference clients and optional dev jars, not part of the source
+Anubis Client 1.0.jar
+KuroPlus-*.jar
+fabric-carpet-*.jar
+
+# Crashes and logs
+*.log
+hs_err_pid*
+replay_pid*

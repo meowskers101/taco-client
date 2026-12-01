@@ -1,0 +1,140 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+repositories { mavenCentral() }
+
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        'donut' {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Baritone is bundled into the release jar as a nested mod (see the jar task below), so the client is
+    // self-contained. Taco Client's survival pathfinding is a wrapper around it; Baritone stays unmodified
+    // and its credit and LGPL-3.0 terms live in README.md and src/main/resources/licenses/.
+    // Compile-only in the dev runtime, so the gametests keep exercising the built-in navigator.
+    modCompileOnly files('../baritone-api-fabric-1.17.0.jar')
+    // Fabric Carpet supplies /player in the dev runtime, so the combat gametests can fight a real
+    // fake opponent instead of a second client. Test-only; it is never bundled into the release jar.
+    // Guarded: a missing dev jar must not stop the client itself from building.
+    if (project.file('../fabric-carpet-1.21.11-1.4.194+v251223.jar').exists()) {
+        modRuntimeOnly files('../fabric-carpet-1.21.11-1.4.194+v251223.jar')
+    }
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+sourceSets.test {
+    compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+    runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+}
+
+test { useJUnitPlatform() }
+
+// A focused native runtime suite; toggling the property invalidates processed test resources.
+tasks.matching { it.name == 'processGametestResources' }.configureEach {
+    inputs.property('soundDetectorTestsOnly', providers.gradleProperty('soundDetectorTestsOnly').orElse('false'))
+    inputs.property('blockEspTestsOnly', providers.gradleProperty('blockEspTestsOnly').orElse('false'))
+    inputs.property('staffDetectorTestsOnly', providers.gradleProperty('staffDetectorTestsOnly').orElse('false'))
+    inputs.property('crystalTestsOnly', providers.gradleProperty('crystalTestsOnly').orElse('false'))
+    inputs.property('clickGuiTestsOnly', providers.gradleProperty('clickGuiTestsOnly').orElse('false'))
+    doLast {
+        if (providers.gradleProperty('staffDetectorTestsOnly').orElse('false').get() == 'true') {
+            def manifest = new File(destinationDir, 'fabric.mod.json')
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-client-gametest'] = [
+                'dev.donut.client.gametest.StaffDetectorGameTest',
+                'dev.donut.client.gametest.StaffDetectorGuiGameTest',
+                'dev.donut.client.gametest.ModuleKeybindGameTest'
+            ]
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (providers.gradleProperty('blockEspTestsOnly').orElse('false').get() == 'true') {
+            def manifest = new File(destinationDir, 'fabric.mod.json')
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-client-gametest'] = [
+                'dev.donut.client.gametest.BlockEspGameTest',
+                'dev.donut.client.gametest.BlockEspGuiGameTest',
+                'dev.donut.client.gametest.ModuleKeybindGameTest'
+            ]
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (providers.gradleProperty('clickGuiTestsOnly').orElse('false').get() == 'true') {
+            def manifest = new File(destinationDir, 'fabric.mod.json')
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-client-gametest'] = [
+                'dev.donut.client.gametest.ClickGuiGameTest'
+            ]
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (providers.gradleProperty('crystalTestsOnly').orElse('false').get() == 'true') {
+            def manifest = new File(destinationDir, 'fabric.mod.json')
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-client-gametest'] = [
+                'dev.donut.client.gametest.CrystalAuraGameTest'
+            ]
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else
+        if (providers.gradleProperty('soundDetectorTestsOnly').orElse('false').get() == 'true') {
+            def manifest = new File(destinationDir, 'fabric.mod.json')
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-client-gametest'] = [
+                'dev.donut.client.gametest.SoundDetectorGameTest',
+                'dev.donut.client.gametest.SoundDetectorGuiGameTest',
+                'dev.donut.client.gametest.ModuleKeybindGameTest'
+            ]
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        }
+    }
+}
+
+// Carpet's fake player upsets the client game-test packet synchronizer, whose teardown assertion
+// would hide the real failure. The focused combat run relies on its own tick-based waits instead.
+tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+    if (it instanceof JavaExec && providers.gradleProperty('crystalTestsOnly').orElse('false').get() == 'true') {
+        jvmArgs '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
+    }
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'donut-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+    withSourcesJar()
+}
+
+jar {
+    from('LICENSE') { rename { "${it}_${project.base.archivesName.get()}" } }
+    // Fabric Loader reads the nested mods listed in fabric.mod.json's "jars" array.
+    from('../baritone-api-fabric-1.17.0.jar') { into 'META-INF/jars' }
+}
