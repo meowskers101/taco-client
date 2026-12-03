@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.ItemTags;
@@ -104,6 +105,8 @@ public final class CrystalAuraController {
     private long nextBreak;
     private long nextMelee;
     private long nextObsidian;
+    /** Last tick the Safe Crystal debug line was pushed to the action bar. */
+    private long safeTraceAt;
     private long nextPearl;
     private BlockPos placedObsidian;
     private long placedObsidianAt;
@@ -176,6 +179,15 @@ public final class CrystalAuraController {
         tick++;
         yawTurned = 0.0f;
         pitchTurned = 0.0f;
+        // The debug line reports the last safe decision: which path ran, and why the shield failed.
+        if (ExtraCombatModules.safeCrystal() && ExtraCombatModules.safeCrystalDebug()
+                && tick - safeTraceAt >= 20) {
+            String line = ExtraCombatModules.safeCrystalTrace();
+            if (!line.isEmpty()) {
+                safeTraceAt = tick;
+                client.player.displayClientMessage(Component.literal("SafeCrystal: " + line), true);
+            }
+        }
         // The allowance itself varies from tick to tick, the way a hand never turns the same amount.
         yawCap = AIM_YAW_STEP * (0.88f + random.nextFloat() * 0.12f);
         pitchCap = AIM_PITCH_STEP * (0.88f + random.nextFloat() * 0.12f);
@@ -218,7 +230,8 @@ public final class CrystalAuraController {
             BlockPos pending = placedObsidian;
             placedObsidian = null;
             if (isBase(client.level.getBlockState(pending))
-                    && placeOn(client, pending, Items.END_CRYSTAL, ANY_FACE, target, settings)) {
+                    && placeOn(client, pending, Items.END_CRYSTAL, ANY_FACE, pending.above(), target, settings)) {
+                trace("crystal on placed obsidian " + where(pending));
                 nextPlace = tick + delay(settings.placeDelay);
                 return;
             }
@@ -239,35 +252,40 @@ public final class CrystalAuraController {
             // Placements keep the odd missed beat, but only while a new base is being chosen.
             if (random.nextFloat() < HESITATION) return;
             double floor = damageFloor(settings, target);
-            List<BlockPos> bases = findBases(client, target, settings, floor);
-            if (bases.isEmpty() && !skippedBases.isEmpty()) {
+            Bases bases = findBases(client, target, settings, floor);
+            if (bases.bases().isEmpty() && !skippedBases.isEmpty()) {
                 // Everything nearby is skipped: try the whole area again rather than stand still.
                 skippedBases.clear();
                 bases = findBases(client, target, settings, floor);
             }
-            if (bases.isEmpty()) {
+            if (bases.bases().isEmpty()) {
                 // Nothing clears the damage floor from here, so the target still gets the best crystal
                 // that is safe for us instead of the aura standing there doing nothing.
                 bases = findBases(client, target, settings, 0.0);
             }
-            if (!bases.isEmpty()) { clickBase = bases.get(0); clickBaseAt = tick; }
+            if (!bases.bases().isEmpty()) { clickBase = bases.bases().get(0); clickBaseAt = tick; }
         }
         if (clickBase != null) {
-            if (placeOn(client, clickBase, Items.END_CRYSTAL, ANY_FACE, target, settings)) {
+            if (placeOn(client, clickBase, Items.END_CRYSTAL, ANY_FACE, clickBase.above(), target, settings)) {
+                trace("crystal on base " + where(clickBase));
                 clickBase = null;
                 nextPlace = tick + delay(settings.placeDelay);
             }
             return;
         }
         if (settings.placeObsidian && tick >= nextObsidian) {
-            BlockPos spot = findObsidianSpot(client, target, settings);
-            if (spot != null && placeOn(client, spot.below(), Items.OBSIDIAN, TOP_FACE, target, settings)) {
-                placedObsidian = spot;
+            SpotOutcome outcome = findObsidianSpot(client, target, settings);
+            Spot spot = outcome.spot();
+            if (spot != null && placeOn(client, spot.click(), Items.OBSIDIAN, new Direction[]{spot.face()},
+                    spot.cell(), target, settings)) {
+                placedObsidian = spot.cell();
+                trace("obsidian " + spot.how() + " " + where(spot.cell()));
                 // Safe Crystal wants the crystal on the next tick, not after the usual beat.
                 placedObsidianAt = tick + (ExtraCombatModules.safeCrystal() ? 1 : 2);
                 nextObsidian = tick + 1;
             } else {
                 nextObsidian = tick + 2;
+                if (ExtraCombatModules.safeCrystal()) trace(outcome.failure());
             }
         }
     }
@@ -402,6 +420,7 @@ public final class CrystalAuraController {
         }
         strike(client, target);
         nextMelee = tick + 1;
+        if (ExtraCombatModules.safeCrystal()) trace("punch " + target.getName().getString());
     }
 
     /**
@@ -444,19 +463,28 @@ public final class CrystalAuraController {
      * The area around ourselves is searched too: after a blast knocks us back, everything near the
      * target can be out of reach while the block under our feet is a perfectly good base.
      */
-    private List<BlockPos> findBases(Minecraft client, Player target, CrystalAuraSettings settings,
-                                     double floor) {
+    private Bases findBases(Minecraft client, Player target, CrystalAuraSettings settings,
+                            double floor) {
         if (ExtraCombatModules.safeCrystal()) {
-            // The obsidian goes one block above our own feet, so we stand under it and it shields
-            // the blast; the crystal on top of it sits level with the target.
+            if (!shieldMode()) {
+                // Feet mode: the base sits one block under the target, crystal at their feet.
+                int level = target.blockPosition().getY() - ExtraCombatModules.safeCrystalHeight();
+                return basesAt(client, target, settings, floor, level);
+            }
+            // Shield mode: the obsidian goes one block above our own feet, so we stand under it and
+            // it shields the blast; the crystal on top sits level with the target.
             int level = client.player.blockPosition().getY() + ExtraCombatModules.safeCrystalHeight();
-            return basesAt(client, target, settings, floor, level);
+            Bases shield = basesAt(client, target, settings, floor, level);
+            trace(shield.bases().isEmpty()
+                    ? "shield base failed: " + shield.failure()
+                    : "shield base y=" + level + " " + where(shield.bases().get(0)));
+            return shield;
         }
         return basesAt(client, target, settings, floor, Integer.MIN_VALUE);
     }
 
-    private List<BlockPos> basesAt(Minecraft client, Player target, CrystalAuraSettings settings,
-                                   double floor, int level) {
+    private Bases basesAt(Minecraft client, Player target, CrystalAuraSettings settings,
+                          double floor, int level) {
         BlockPos own = client.player.blockPosition();
         Vec3 eye = client.player.getEyePosition();
         double reach = clickReach(client.player);
@@ -467,6 +495,7 @@ public final class CrystalAuraController {
         // The safe base belongs to the opponent, never to our own column.
         BlockPos[] centers = safeLevel ? new BlockPos[] { target.blockPosition() }
                 : new BlockPos[] { target.blockPosition(), own };
+        int wrongBlock = 0, blockedAbove = 0, outOfReach = 0;
         for (BlockPos center : centers) {
             BlockPos from = safeLevel ? new BlockPos(center.getX() - span, level, center.getZ() - span)
                     : center.offset(-4, -2, -4);
@@ -476,14 +505,14 @@ public final class CrystalAuraController {
                 if (!seen.add(base.asLong())) continue;
                 if (safeLevel && base.getX() == own.getX() && base.getZ() == own.getZ()) continue;
                 if (skippedBases.contains(base)) continue;
-                if (!isBase(client.level.getBlockState(base))) continue;
-                if (!client.level.isEmptyBlock(base.above())) continue;
+                if (!isBase(client.level.getBlockState(base))) { wrongBlock++; continue; }
+                if (!client.level.isEmptyBlock(base.above())) { blockedAbove++; continue; }
                 // A crystal is two blocks wide, so it also fills the cell above the block next door.
                 // At the safe level that cell holds the target's own legs, which may stay there.
-                if (!safeLevel && blockedCell(client, base.above())) continue;
+                if (!safeLevel && blockedCell(client, base.above())) { blockedAbove++; continue; }
                 // Only a base with a face close enough to really click is worth committing the view
                 // to; a block at the edge of reach can never land a hit and stalls the whole cycle.
-                if (faceDistance(eye, base) > reach) continue;
+                if (faceDistance(eye, base) > reach) { outOfReach++; continue; }
                 Vec3 crystalCenter = crystalCenter(base);
                 // Cheap first pass: the blast the base would deal with nothing in the way, which is
                 // the same ranking as distance. Only the best of these are worth ray sampling.
@@ -495,21 +524,41 @@ public final class CrystalAuraController {
                 found.add(new Score(base.immutable(), score));
             }
         }
+        if (found.isEmpty()) {
+            return new Bases(List.of(), whyBase(safeLevel, level, wrongBlock, blockedAbove, outOfReach));
+        }
         found.sort(Comparator.comparingDouble(Score::score));
         // Second pass, on the best few: what the blast would really do to them and to us, through
         // armour and whatever stands between, at the spot they are moving into.
         List<Score> ranked = new ArrayList<>();
+        int weak = 0, unsafe = 0;
         for (int index = 0; index < found.size() && index < EXPENSIVE_BUDGET; index++) {
             Score candidate = found.get(index);
             Vec3 crystalCenter = crystalCenter(candidate.pos());
             double hit = targetDamage(target, crystalCenter, settings);
             // A crystal the target barely feels is not worth the click, even when the floor is dropped.
-            if (hit < 1.0 || hit < floor) continue;
-            if (!acceptable(client, reducedDamage(client.player, crystalCenter), hit, settings)) continue;
+            if (hit < 1.0 || hit < floor) { weak++; continue; }
+            if (!acceptable(client, reducedDamage(client.player, crystalCenter), hit, settings)) {
+                unsafe++;
+                continue;
+            }
             ranked.add(new Score(candidate.pos(), -hit));
         }
+        if (ranked.isEmpty()) {
+            return new Bases(List.of(), "no base cleared damage/safety (" + weak + " weak, " + unsafe + " unsafe)");
+        }
         ranked.sort(Comparator.comparingDouble(Score::score));
-        return ranked.stream().map(Score::pos).toList();
+        return new Bases(ranked.stream().map(Score::pos).toList(), "");
+    }
+
+    /** Plain words for an empty base sweep, so the debug line can say what was in the way. */
+    private static String whyBase(boolean safeLevel, int level, int wrongBlock, int blockedAbove, int outOfReach) {
+        StringBuilder why = new StringBuilder();
+        if (wrongBlock > 0) why.append(wrongBlock).append(" cell(s) not obsidian ");
+        if (blockedAbove > 0) why.append(blockedAbove).append(" with the crystal cell blocked ");
+        if (outOfReach > 0) why.append(outOfReach).append(" out of reach ");
+        if (why.isEmpty()) return safeLevel ? "nothing at y=" + level : "no base nearby";
+        return why.toString().trim();
     }
 
     /** The blast a crystal would deal to a body with nothing in the way: an upper bound. */
@@ -522,32 +571,65 @@ public final class CrystalAuraController {
 
     private record Score(BlockPos pos, double score) { }
 
-    /** A free cell with a solid block under it, near the target or near us, for our own obsidian. */
-    private BlockPos findObsidianSpot(Minecraft client, Player target, CrystalAuraSettings settings) {
-        if (ExtraCombatModules.safeCrystal()) {
-            // The safe level first: obsidian one block above our feet, so we end up below it.
-            int level = client.player.blockPosition().getY() + ExtraCombatModules.safeCrystalHeight();
-            BlockPos shielded = obsidianAt(client, target, settings, level, true);
-            if (shielded != null) return shielded;
-            // Then a normal spot by the target, never one that would build on top of us.
-            return obsidianAt(client, target, settings, Integer.MIN_VALUE, true);
-        }
-        return obsidianAt(client, target, settings, Integer.MIN_VALUE, false);
+    /** The bases that cleared the checks this tick, or why none did. */
+    private record Bases(List<BlockPos> bases, String failure) { }
+
+    /** Our own obsidian cell, the block and face that accepts the click, and how it sits. */
+    private record Spot(BlockPos cell, BlockPos click, Direction face, String how) { }
+
+    /** A spot, or why no spot was found. */
+    private record SpotOutcome(Spot spot, String failure) { }
+
+    private static boolean shieldMode() {
+        return !"Feet".equals(ExtraCombatModules.safeCrystalMode());
     }
 
-    private BlockPos obsidianAt(Minecraft client, Player target, CrystalAuraSettings settings, int level,
-                                boolean targetOnly) {
+    private static void trace(String message) {
+        ExtraCombatModules.traceSafeCrystal(message);
+    }
+
+    private static String where(BlockPos pos) {
+        return "(" + pos.getX() + "," + pos.getY() + "," + pos.getZ() + ")";
+    }
+
+    /** A free cell with a solid block under it, near the target or near us, for our own obsidian. */
+    private SpotOutcome findObsidianSpot(Minecraft client, Player target, CrystalAuraSettings settings) {
+        if (ExtraCombatModules.safeCrystal()) {
+            if (!shieldMode()) {
+                int level = target.blockPosition().getY() - ExtraCombatModules.safeCrystalHeight();
+                SpotOutcome feet = obsidianAt(client, target, settings, level, false, true, false, "feet");
+                if (feet.spot() != null) return feet;
+                return obsidianAt(client, target, settings, Integer.MIN_VALUE, true, true, false, "fallback");
+            }
+            // The shield cell sits one block above our feet, so we end up below the obsidian.
+            int level = client.player.blockPosition().getY() + ExtraCombatModules.safeCrystalHeight();
+            SpotOutcome shield = obsidianAt(client, target, settings, level, true, true, true, "shield");
+            if (shield.spot() != null) return shield;
+            // Nothing to build the shield on: a normal spot by the target, never one above us.
+            SpotOutcome fallback = obsidianAt(client, target, settings, Integer.MIN_VALUE, true, true, false, "fallback");
+            return fallback.spot() != null
+                    ? new SpotOutcome(fallback.spot(), "shield failed (" + shield.failure() + ")")
+                    : new SpotOutcome(null, "shield failed (" + shield.failure() + "); " + fallback.failure());
+        }
+        return obsidianAt(client, target, settings, Integer.MIN_VALUE, false, true, false, "normal");
+    }
+
+    private SpotOutcome obsidianAt(Minecraft client, Player target, CrystalAuraSettings settings, int level,
+                                   boolean targetOnly, boolean wall, boolean shielded, String label) {
         BlockPos own = client.player.blockPosition();
         Vec3 eye = client.player.getEyePosition();
         double reach = clickReach(client.player);
-        BlockPos best = null;
+        Spot best = null;
         double bestScore = Double.POSITIVE_INFINITY;
-        java.util.Set<Long> seen = new java.util.HashSet<>();
+        Set<Long> seen = new HashSet<>();
         boolean safeLevel = level != Integer.MIN_VALUE;
         boolean narrow = safeLevel || targetOnly;
         int span = safeLevel ? 2 : 4;
         BlockPos[] centers = narrow ? new BlockPos[] { target.blockPosition() }
                 : new BlockPos[] { target.blockPosition(), own };
+        int occupied = 0, unsupported = 0, outOfReach = 0, unsafe = 0;
+        // The cheapest blast we refused, so the debug line can say what the safety check weighed.
+        double cheapestSelf = Double.MAX_VALUE;
         for (BlockPos center : centers) {
             BlockPos from = safeLevel ? new BlockPos(center.getX() - span, level, center.getZ() - span)
                     : center.offset(-4, -1, -4);
@@ -559,22 +641,66 @@ public final class CrystalAuraController {
                 BlockState state = client.level.getBlockState(pos);
                 if (!state.canBeReplaced() || !state.getFluidState().isEmpty()) continue;
                 if (!client.level.isEmptyBlock(pos.above())) continue;
+                if (!client.level.getEntities((Entity) null, new AABB(pos)).isEmpty()) { occupied++; continue; }
+                // A top face first: the click every server expects. With nothing underneath, a
+                // neighbouring block's side takes the same placement, which is how the shield goes
+                // in above the player on flat ground.
                 BlockPos support = pos.below();
-                BlockState below = client.level.getBlockState(support);
-                if (!below.isFaceSturdy(client.level, support, Direction.UP)) continue;
-                if (faceDistance(eye, support) > reach) continue;
-                if (!client.level.getEntities((Entity) null, new AABB(pos)).isEmpty()) continue;
+                BlockPos clickAt;
+                Direction face;
+                if (client.level.getBlockState(support).isFaceSturdy(client.level, support, Direction.UP)) {
+                    clickAt = support;
+                    face = Direction.UP;
+                } else {
+                    face = wall ? sideFace(client, pos) : null;
+                    if (face == null) { unsupported++; continue; }
+                    clickAt = pos.relative(face.getOpposite());
+                }
+                if (faceDistance(eye, clickAt) > reach) { outOfReach++; continue; }
                 Vec3 crystalCenter = crystalCenter(pos);
                 double hit = targetDamage(target, crystalCenter, settings);
-                if (hit < 1.0) continue;
-                if (!acceptable(client, reducedDamage(client.player, crystalCenter), hit, settings)) continue;
+                double self = reducedDamage(client.player, crystalCenter);
+                if (shielded) {
+                    // A shield cell exists to make its crystal safe, so it is not refused for what
+                    // that crystal would cost before the block is down: the obsidian is the shield.
+                    // The crystal itself is checked again once it sits on the placed block.
+                    if (hit < 1.0) { unsafe++; cheapestSelf = Math.min(cheapestSelf, self); continue; }
+                } else if (hit < 1.0 || !acceptable(client, self, hit, settings)) {
+                    unsafe++;
+                    cheapestSelf = Math.min(cheapestSelf, self);
+                    continue;
+                }
                 double score = -hit;
                 score += Math.abs(Mth.wrapDegrees(yawTo(eye, crystalCenter) - client.player.getYRot())) * 0.05;
                 if (settings.feetLevel) score += Math.abs(pos.getY() + 1 - own.getY()) * 0.4;
-                if (score < bestScore) { bestScore = score; best = pos.immutable(); }
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = new Spot(pos.immutable(), clickAt.immutable(), face,
+                            label + (face == Direction.UP ? " top" : " side " + face.getName()));
+                }
             }
         }
-        return best;
+        if (best != null) return new SpotOutcome(best, "");
+        StringBuilder why = new StringBuilder();
+        if (occupied > 0) why.append(occupied).append(" cell(s) occupied ");
+        if (unsupported > 0) why.append(unsupported).append(" without support or a side ");
+        if (outOfReach > 0) why.append(outOfReach).append(" out of reach ");
+        if (unsafe > 0) {
+            why.append(unsafe).append(" unsafe");
+            if (cheapestSelf < Double.MAX_VALUE) why.append(" (cheapest self ").append(Math.round(cheapestSelf)).append(")");
+            why.append(' ');
+        }
+        return new SpotOutcome(null, why.isEmpty() ? "no free cell at y=" + level : why.toString().trim());
+    }
+
+    /** A neighbouring block whose side would accept our block, or null when none does. */
+    private static Direction sideFace(Minecraft client, BlockPos pos) {
+        for (Direction side : new Direction[] { Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST }) {
+            BlockPos support = pos.relative(side.getOpposite());
+            BlockState state = client.level.getBlockState(support);
+            if (state.isFaceSturdy(client.level, support, side)) return side;
+        }
+        return null;
     }
 
     /**
@@ -583,14 +709,20 @@ public final class CrystalAuraController {
      * anticheat compares the click with the ray that angle makes, so the angle is put on the wire
      * first and the hit comes from that same ray instead of an invented point.
      */
-    private boolean placeOn(Minecraft client, BlockPos pos, Item item, Direction[] faces,
+    private boolean placeOn(Minecraft client, BlockPos clickAt, Item item, Direction[] faces, BlockPos cell,
                             Player target, CrystalAuraSettings settings) {
-        Vec3 center = crystalCenter(pos);
-        if (!acceptable(client, reducedDamage(client.player, center), targetDamage(target, center, settings),
-                settings)) return false;
+        // Only a crystal carries a blast, and only a crystal has to clear the safety gate here. An
+        // obsidian block on its own is harmless; pricing the crystal before its shield is down is
+        // what refused every shield spot, because the block that makes the spot safe was not there
+        // yet. The crystal placed on top of it is checked again, with the shield in the world.
+        if (item == Items.END_CRYSTAL) {
+            Vec3 center = crystalCenter(cell.below());
+            if (!acceptable(client, reducedDamage(client.player, center), targetDamage(target, center, settings),
+                    settings)) return false;
+        }
         if (!holdItem(client, item)) return false;
-        Direction face = aimAtFace(client, pos, faces);
-        return face != null && click(client, pos, face, settings);
+        Direction face = aimAtFace(client, clickAt, faces);
+        return face != null && click(client, clickAt, face, settings);
     }
 
     private boolean click(Minecraft client, BlockPos pos, Direction face, CrystalAuraSettings settings) {

@@ -55,9 +55,25 @@ public final class ExtraCombatModules {
         return safeCrystalModule == null ? 1 : (int) Math.round(safeCrystalModule.height.value());
     }
 
+    /** "Shield" puts the obsidian above us so we stand under it; "Feet" puts it under the target. */
+    public static String safeCrystalMode() {
+        return safeCrystalModule == null ? "Shield" : safeCrystalModule.mode.value();
+    }
+
     public static boolean safeCrystalPunch() {
         return safeCrystalModule != null && safeCrystalModule.punch.value();
     }
+
+    public static boolean safeCrystalDebug() {
+        return safeCrystalModule != null && safeCrystalModule.debug.value();
+    }
+
+    private static String safeCrystalTrace = "";
+
+    /** One line on the last Safe Crystal decision, for the debug readout and the tests. */
+    public static void traceSafeCrystal(String message) { safeCrystalTrace = message; }
+
+    public static String safeCrystalTrace() { return safeCrystalTrace; }
 
     /**
      * Runs just before an aura swings. It holds the hit while a critical is being set up, and
@@ -355,11 +371,18 @@ public final class ExtraCombatModules {
      * crystals on the next tick.
      */
     static final class SafeCrystal extends CombatModule {
-        private final Setting.Number height = add(new Setting.Number("height", "Blocks above you", 1, 1, 2, 1));
+        private final Setting.Choice mode = add(new Setting.Choice("mode", "Mode",
+                java.util.List.of("Shield", "Feet"), "Shield"));
+        // The same slider counts one way in Shield and the other way in Feet, so its label follows
+        // the mode instead of promising blocks above the player while it moves the block below the
+        // target.
+        private final Setting.Number height = add(new Setting.Number("height",
+                () -> "Feet".equals(mode.value()) ? "Blocks below target" : "Blocks above you", 1, 1, 2, 1));
         private final Setting.Toggle punch = add(new Setting.Toggle("punch", "Punch first", true));
+        private final Setting.Toggle debug = add(new Setting.Toggle("debug", "Debug line", false));
 
         SafeCrystal() {
-            super("safecrystal", "Safe Crystal", "Crystals from a block above you, so you stand under the obsidian.");
+            super("safecrystal", "Safe Crystal", "Shield: crystals from a block above you. Feet: a block under the target.");
         }
 
         @Override

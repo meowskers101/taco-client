@@ -52,6 +52,7 @@ tasks.matching { it.name == 'processGametestResources' }.configureEach {
     inputs.property('blockEspTestsOnly', providers.gradleProperty('blockEspTestsOnly').orElse('false'))
     inputs.property('staffDetectorTestsOnly', providers.gradleProperty('staffDetectorTestsOnly').orElse('false'))
     inputs.property('crystalTestsOnly', providers.gradleProperty('crystalTestsOnly').orElse('false'))
+    inputs.property('safeCrystalTestsOnly', providers.gradleProperty('safeCrystalTestsOnly').orElse('false'))
     inputs.property('clickGuiTestsOnly', providers.gradleProperty('clickGuiTestsOnly').orElse('false'))
     doLast {
         if (providers.gradleProperty('staffDetectorTestsOnly').orElse('false').get() == 'true') {
@@ -86,6 +87,13 @@ tasks.matching { it.name == 'processGametestResources' }.configureEach {
                 'dev.donut.client.gametest.CrystalAuraGameTest'
             ]
             manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (providers.gradleProperty('safeCrystalTestsOnly').orElse('false').get() == 'true') {
+            def manifest = new File(destinationDir, 'fabric.mod.json')
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-client-gametest'] = [
+                'dev.donut.client.gametest.SafeCrystalGameTest'
+            ]
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
         } else
         if (providers.gradleProperty('soundDetectorTestsOnly').orElse('false').get() == 'true') {
             def manifest = new File(destinationDir, 'fabric.mod.json')
@@ -103,7 +111,8 @@ tasks.matching { it.name == 'processGametestResources' }.configureEach {
 // Carpet's fake player upsets the client game-test packet synchronizer, whose teardown assertion
 // would hide the real failure. The focused combat run relies on its own tick-based waits instead.
 tasks.matching { it.name == 'runClientGameTest' }.configureEach {
-    if (it instanceof JavaExec && providers.gradleProperty('crystalTestsOnly').orElse('false').get() == 'true') {
+    if (it instanceof JavaExec && (providers.gradleProperty('crystalTestsOnly').orElse('false').get() == 'true'
+            || providers.gradleProperty('safeCrystalTestsOnly').orElse('false').get() == 'true')) {
         jvmArgs '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
     }
 }

@@ -12,7 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Spectre's connected, width-sorted module rows bound to Donut's active modules. */
+/** Connected, width-sorted module rows bound to the active modules, in plain neutral greys. */
 public final class ModuleArrayList {
     private static final String[] NAMES = {"Freecam", "AutoBuilder", "Base Finder",
             "Fullbright", "Fly", "Progress Bar", "Name Hider", "Hotbar", "Amethyst Scanner", "Light Debug", "Sound Detector", "BlockESP", "Staff Detector", "Performance", "Crystal Aura", "Auto Totem"};
@@ -91,7 +91,7 @@ public final class ModuleArrayList {
                 g.enableScissor((int) Math.floor(step.left), (int) step.top, (int) Math.ceil(step.right), (int) step.bottom);
                 float alpha = step.row.animation * step.row.animation;
                 WorkspacePaint.strong(g, font, step.row.name, (int) x + 1, (int) textY + 1, scaleAlpha(0x8C000000, alpha));
-                WorkspacePaint.strong(g, font, step.row.name, (int) x, (int) textY, scaleAlpha(0xFFFFF3E2, alpha));
+                WorkspacePaint.strong(g, font, step.row.name, (int) x, (int) textY, scaleAlpha(0xFFFFFFFF, alpha));
                 g.disableScissor();
             }
         } finally {
@@ -113,7 +113,7 @@ public final class ModuleArrayList {
         }
         for (int i = 0; i < steps.size(); i++) {
             Step q = steps.get(i), up = i > 0 ? steps.get(i - 1) : null, down = i + 1 < steps.size() ? steps.get(i + 1) : null;
-            int color = scaleAlpha(0xAA211812, q.alpha);
+            int color = scaleAlpha(0xAA1A1A1A, q.alpha);
             SmoothGeometry.corners(g, q.left, q.top, q.width(), q.height(), radius, corners(steps, i), color);
             if (up != null && up.left < q.left - .5f) fillet(g, q.left, q.top, -1, 1, Math.min(radius, Math.min(q.left - up.left, q.height())), color);
             if (up != null && up.right > q.right + .5f) fillet(g, q.right, q.top, 1, 1, Math.min(radius, Math.min(up.right - q.right, q.height())), color);

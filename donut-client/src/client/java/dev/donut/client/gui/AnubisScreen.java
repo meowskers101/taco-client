@@ -21,13 +21,15 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Taco Client's click GUI, laid out like Anubis: a category rail, a searchable module list with
- * switches and inline settings, drawn in a single dark window with an accent glow.
+ * Taco Client's click GUI: a category rail and a searchable module list with switches and inline
+ * settings, drawn in one plain window. No theme: neutral greys, square corners, no glow or accent.
  */
 public final class AnubisScreen extends Screen {
-    private static final int TEXT = 0xFFF3F5F8, MUTED = 0xFF8A90A0, FAINT = 0xFF5B6172;
-    private static final int SHELL = 0xF20B0C11, RAIL = 0xFF0F1016, CARD = 0xFF15161E, CARD_HOVER = 0xFF1B1D27;
-    private static final int BORDER = 0x22FFFFFF, TRACK = 0xFF262A35, FIELD = 0xFF101218;
+    private static final int TEXT = 0xFFEDEDED, MUTED = 0xFF9E9E9E, FAINT = 0xFF6E6E6E;
+    private static final int SHELL = 0xFF171717, RAIL = 0xFF111111, CARD = 0xFF232323, CARD_HOVER = 0xFF2C2C2C;
+    private static final int BORDER = 0xFF3A3A3A, TRACK = 0xFF3A3A3A, FIELD = 0xFF0D0D0D;
+    /** Flat fills used where the old theme leaned on a colour. */
+    private static final int SELECTED = 0xFF2B2B2B, HOVER = 0xFF212121, KNOB = 0xFFE0E0E0;
     private static final int ROW = 56, PAD = 14, TOGGLE_ROW = 30, SLIDER_ROW = 44;
 
     private final ClientConfig config;
@@ -59,8 +61,9 @@ public final class AnubisScreen extends Screen {
         this.save = save;
     }
 
+    /** One neutral highlight for every control: nothing here follows a theme colour. */
     private int accent() {
-        return 0xFF000000 | config.accentColor;
+        return KNOB;
     }
 
     @Override
@@ -100,12 +103,12 @@ public final class AnubisScreen extends Screen {
         float previousScale = WorkspacePaint.pushScale(fontScale);
         g.pose().pushMatrix();
         try {
-            g.fill(0, 0, width, height, 0xC0060709);
+            g.fill(0, 0, width, height, 0xB0060606);
             g.pose().translate(originX, originY + originShift);
             double alpha = eased;
             double previousOpacity = UiPaint.pushOpacity(alpha);
             try {
-                glow(g);
+                frameShadow(g);
                 shell(g);
                 rail(g);
                 header(g);
@@ -119,20 +122,16 @@ public final class AnubisScreen extends Screen {
         }
     }
 
-    private void glow(GuiGraphics g) {
-        int accent = accent();
-        for (int ring = 6; ring >= 1; ring--) {
-            int spread = ring * 7;
-            UiPaint.round(g, -spread, -spread, W + spread * 2, H + spread * 2, 12 + spread, UiPaint.alpha(accent, .012));
-        }
-        UiPaint.shadow(g, 0, 0, W, H, 12, 0x70000000);
+    /** A plain drop shadow, the way a regular client frames its window. */
+    private void frameShadow(GuiGraphics g) {
+        UiPaint.shadow(g, 0, 0, W, H, 0, 0x70000000);
     }
 
     private void shell(GuiGraphics g) {
-        UiPaint.round(g, 0, 0, W, H, 12, SHELL);
-        UiPaint.outline(g, 0, 0, W, H, 12, BORDER);
-        gradient(g, 1, 1, W - 2, 2, UiPaint.alpha(accent(), .85), UiPaint.alpha(accent(), .05));
-        UiPaint.line(g, railWidth(), 12, railWidth(), H - 12, 0x14FFFFFF);
+        UiPaint.round(g, 0, 0, W, H, 0, SHELL);
+        UiPaint.outline(g, 0, 0, W, H, 0, BORDER);
+        g.fill(0, 0, W, 1, 0xFF2E2E2E);
+        UiPaint.line(g, railWidth(), 12, railWidth(), H - 12, 0xFF2A2A2A);
     }
 
     private int railWidth() {
@@ -141,11 +140,10 @@ public final class AnubisScreen extends Screen {
 
     private void rail(GuiGraphics g) {
         int railW = railWidth();
-        UiPaint.round(g, 0, 0, railW, H, 12, RAIL);
+        UiPaint.round(g, 0, 0, railW, H, 0, RAIL);
         g.fill(railW - 12, 0, railW, H, RAIL);
-        TacoIcon.draw(g, 16, 14, 18);
-        WorkspacePaint.strong(g, font, "TACO", 40, 9, TEXT);
-        WorkspacePaint.smallText(g, font, "CLIENT 3.0", 41, 26, FAINT);
+        WorkspacePaint.strong(g, font, "Taco Client", 14, 9, TEXT);
+        WorkspacePaint.smallText(g, font, "3.0", 14, 26, FAINT);
 
         int y = 56;
         for (ModuleCategory value : ModuleCategory.values()) {
@@ -153,12 +151,12 @@ public final class AnubisScreen extends Screen {
             boolean selected = value == category && query.isBlank();
             boolean hovered = inside(PAD - 4, y, railW - 20, 30);
             if (selected) {
-                UiPaint.round(g, 8, y, railW - 16, 30, 8, UiPaint.alpha(accent(), .16));
-                UiPaint.round(g, 8, y + 8, 3, 14, 1.5f, accent());
+                UiPaint.round(g, 8, y, railW - 16, 30, 0, SELECTED);
+                UiPaint.round(g, 8, y, 2, 30, 0, accent());
             } else if (hovered) {
-                UiPaint.round(g, 8, y, railW - 16, 30, 8, 0x14FFFFFF);
+                UiPaint.round(g, 8, y, railW - 16, 30, 0, HOVER);
             }
-            UiPaint.round(g, 18, y + 12, 6, 6, 3, selected ? accent() : FAINT);
+            UiPaint.round(g, 18, y + 12, 6, 6, 0, selected ? accent() : FAINT);
             WorkspacePaint.text(g, font, value.title(), 32, y + 11, selected ? TEXT : hovered ? TEXT : MUTED);
             WorkspacePaint.smallText(g, font, Integer.toString(count), railW - 22, y + 12, FAINT);
             addHit(8, y, railW - 16, 30, () -> {
@@ -172,8 +170,8 @@ public final class AnubisScreen extends Screen {
 
         int buttonY = H - 62;
         boolean hovered = inside(10, buttonY, railW - 20, 24);
-        UiPaint.round(g, 10, buttonY, railW - 20, 24, 7, hovered ? CARD_HOVER : CARD);
-        UiPaint.outline(g, 10, buttonY, railW - 20, 24, 7, BORDER);
+        UiPaint.round(g, 10, buttonY, railW - 20, 24, 0, hovered ? CARD_HOVER : CARD);
+        UiPaint.outline(g, 10, buttonY, railW - 20, 24, 0, BORDER);
         WorkspacePaint.smallText(g, font, "Advanced tools", 22, buttonY + 8, hovered ? TEXT : MUTED);
         addHit(10, buttonY, railW - 20, 24, () -> minecraft.setScreen(new DonutScreen(config, save)), null, null);
         WorkspacePaint.smallText(g, font, ModuleManager.get().enabledCount() + " of " + ModuleManager.get().modules().size() + " on",
@@ -184,8 +182,8 @@ public final class AnubisScreen extends Screen {
         double x = contentX = railWidth() + PAD;
         double w = contentW = W - contentX - PAD;
         double fieldW = Math.min(250, Math.max(120, w * .42));
-        UiPaint.round(g, (float) x, 16, (float) fieldW, 24, 8, searchFocused ? 0xFF161923 : FIELD);
-        UiPaint.outline(g, (float) x, 16, (float) fieldW, 24, 8, searchFocused ? UiPaint.alpha(accent(), .65) : BORDER);
+        UiPaint.round(g, (float) x, 16, (float) fieldW, 24, 0, searchFocused ? 0xFF1E1E1E : FIELD);
+        UiPaint.outline(g, (float) x, 16, (float) fieldW, 24, 0, searchFocused ? 0xFF696969 : BORDER);
         UiPaint.search(g, (int) x + 10, 24, searchFocused ? accent() : FAINT);
         String text = query.isBlank() ? "Search modules" : query;
         WorkspacePaint.text(g, font, text, (int) x + 26, 23, query.isBlank() ? FAINT : TEXT);
@@ -197,14 +195,14 @@ public final class AnubisScreen extends Screen {
         WorkspacePaint.smallText(g, font, count, (float) (x + w - 34 - WorkspacePaint.smallWidth(font, count)), 24, MUTED);
 
         boolean closeHover = inside(W - 32, 18, 18, 18);
-        UiPaint.round(g, W - 32, 18, 18, 18, 6, closeHover ? 0xFF2A1A1C : 0x00000000);
+        UiPaint.round(g, W - 32, 18, 18, 18, 0, closeHover ? 0xFF3A2A2A : 0x00000000);
         UiPaint.line(g, W - 27, 23, W - 19, 31, closeHover ? 0xFFFFB4B4 : MUTED);
         UiPaint.line(g, W - 19, 23, W - 27, 31, closeHover ? 0xFFFFB4B4 : MUTED);
         addHit(W - 32, 18, 18, 18, this::onClose, null, null);
 
         contentY = 50;
         contentH = H - contentY - PAD;
-        UiPaint.line(g, (float) x, (float) contentY - 8, (float) (x + w), (float) contentY - 8, 0x12FFFFFF);
+        UiPaint.line(g, (float) x, (float) contentY - 8, (float) (x + w), (float) contentY - 8, 0xFF2A2A2A);
     }
 
     private void content(GuiGraphics g) {
@@ -237,7 +235,7 @@ public final class AnubisScreen extends Screen {
             double trackH = contentH - 4;
             double thumbH = Math.max(24, trackH * contentH / contentHeight);
             double thumbY = contentY + 2 + (trackH - thumbH) * (scrollTarget / Math.max(1, contentHeight - contentH));
-            UiPaint.round(g, (float) (contentX + contentW - 5), (float) thumbY, 3, (float) thumbH, 1.5f, UiPaint.alpha(accent(), .55));
+            UiPaint.round(g, (float) (contentX + contentW - 5), (float) thumbY, 3, (float) thumbH, 0, 0xFF8A8A8A);
         }
     }
 
@@ -249,9 +247,9 @@ public final class AnubisScreen extends Screen {
         boolean hovered = inside(x, y, w, cardHeight);
         double tint = animate("card:" + module.id(), hovered ? 1 : 0);
         int fill = on ? UiPaint.blend(CARD, accent(), .12) : UiPaint.blend(CARD, CARD_HOVER, tint * .8);
-        UiPaint.round(g, x, (float) y, w, cardHeight, 8, fill);
-        UiPaint.outline(g, x, (float) y, w, cardHeight, 8, on ? UiPaint.alpha(accent(), .5) : BORDER);
-        UiPaint.round(g, x + 12, (float) y + 22, 6, 6, 3, on ? accent() : FAINT);
+        UiPaint.round(g, x, (float) y, w, cardHeight, 0, fill);
+        UiPaint.outline(g, x, (float) y, w, cardHeight, 0, on ? 0xFF6E6E6E : BORDER);
+        UiPaint.round(g, x + 12, (float) y + 22, 6, 6, 0, on ? accent() : FAINT);
 
         String name = module.name();
         WorkspacePaint.strong(g, font, name, x + 26, (int) y + 4, on ? TEXT : 0xFFD7DCE6);
@@ -273,8 +271,8 @@ public final class AnubisScreen extends Screen {
         }
 
         double knob = animate("switch:" + module.id(), on ? 1 : 0);
-        UiPaint.round(g, x + w - 40, (float) y + 17, 30, 16, 8, UiPaint.blend(TRACK, accent(), knob));
-        UiPaint.round(g, (float) (x + w - 38 + knob * 14), (float) y + 19, 12, 12, 6, 0xFFF7F8FA);
+        UiPaint.round(g, x + w - 40, (float) y + 17, 30, 16, 0, UiPaint.blend(TRACK, accent(), knob));
+        UiPaint.round(g, (float) (x + w - 39 + knob * 14), (float) y + 18, 12, 14, 0, KNOB);
 
         // Row body: expand or collapse the inline settings; right-click flips the module.
         addContentHit(x, (int) y, w, cardHeight, () -> expanded = expanded.equals(module.id()) ? "" : module.id(),
@@ -285,7 +283,7 @@ public final class AnubisScreen extends Screen {
     }
 
     private void settings(GuiGraphics g, Module module, int x, double top, int w) {
-        UiPaint.round(g, x, (float) top + 2, w, settingsHeight(module) + 6, 8, 0x12FFFFFF);
+        UiPaint.round(g, x, (float) top + 2, w, settingsHeight(module) + 6, 0, 0xFF1C1C1C);
         int y = (int) top + 18;
         if (module.settings().isEmpty()) {
             WorkspacePaint.smallText(g, font, "No settings for this module", (float) x + 20, (float) y + 2, FAINT);
@@ -296,8 +294,8 @@ public final class AnubisScreen extends Screen {
                 WorkspacePaint.text(g, font, toggle.name(), x + 20, y, MUTED);
                 double knob = animate("set:" + module.id() + ":" + setting.id(), toggle.value() ? 1 : 0);
                 int sx = x + w - 42;
-                UiPaint.round(g, sx, y - 2, 26, 14, 7, UiPaint.blend(TRACK, accent(), knob));
-                UiPaint.round(g, (float) (sx + 2 + knob * 12), y, 10, 10, 5, 0xFFF7F8FA);
+                UiPaint.round(g, sx, y - 2, 26, 14, 0, UiPaint.blend(TRACK, accent(), knob));
+                UiPaint.round(g, (float) (sx + 2 + knob * 12), y, 10, 10, 0, KNOB);
                 addContentHit(sx - 6, y - 6, 38, 22, () -> {
                     toggle.flip();
                     ModuleManager.get().persist(module);
@@ -309,10 +307,10 @@ public final class AnubisScreen extends Screen {
                 WorkspacePaint.smallText(g, font, value, (float) (x + w - 20 - WorkspacePaint.smallWidth(font, value)), (float) y + 1, TEXT);
                 int sx = x + 20, sw = w - 60;
                 int barY = y + 22;
-                UiPaint.round(g, sx, barY, sw, 4, 2, TRACK);
+                UiPaint.round(g, sx, barY, sw, 4, 0, TRACK);
                 int filled = (int) Math.round(sw * number.fraction());
-                UiPaint.round(g, sx, barY, Math.max(2, filled), 4, 2, accent());
-                UiPaint.round(g, sx + filled - 3, barY - 3, 6, 10, 3, 0xFFF7F8FA);
+                UiPaint.round(g, sx, barY, Math.max(2, filled), 4, 0, accent());
+                UiPaint.round(g, sx + filled - 2, barY - 3, 4, 10, 0, KNOB);
                 addContentHit(sx - 4, barY - 8, sw + 8, 20, null, null, fraction -> {
                     number.setFraction(fraction);
                     ModuleManager.get().persist(module);
@@ -323,7 +321,7 @@ public final class AnubisScreen extends Screen {
                 String value = choice.display();
                 int cw = WorkspacePaint.smallWidth(font, value) + 16;
                 int cx = x + w - 20 - cw;
-                UiPaint.round(g, cx, y - 2, cw, 18, 5, UiPaint.alpha(accent(), .18));
+                UiPaint.round(g, cx, y - 2, cw, 18, 0, 0xFF2A2A2A);
                 WorkspacePaint.smallText(g, font, value, (float) cx + 8, (float) y + 2, TEXT);
                 addContentHit(cx - 4, y - 6, cw + 8, 24, () -> {
                     choice.next();
@@ -364,15 +362,6 @@ public final class AnubisScreen extends Screen {
         while (!trimmed.isEmpty() && WorkspacePaint.smallWidth(font, trimmed + "...") > width)
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         return trimmed + "...";
-    }
-
-    private void gradient(GuiGraphics g, int x, int y, int w, int h, int top, int bottom) {
-        int steps = Math.max(1, Math.min(h, 24));
-        for (int i = 0; i < steps; i++) {
-            int from = y + Math.round(h * i / (float) steps);
-            int to = y + Math.round(h * (i + 1) / (float) steps);
-            g.fill(x, from, x + w, Math.max(from + 1, to), UiPaint.blend(top, bottom, (i + .5f) / steps));
-        }
     }
 
     private double ease(double current, double target, double speed) {

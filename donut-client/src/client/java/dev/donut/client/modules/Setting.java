@@ -2,13 +2,19 @@ package dev.donut.client.modules;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 /** A single configurable value owned by a {@link Module}. */
 public abstract class Setting {
     private final String id;
-    private final String name;
+    /** A fixed label, or one that reads the settings it depends on each time it is drawn. */
+    private final Supplier<String> name;
 
     protected Setting(String id, String name) {
+        this(id, () -> name);
+    }
+
+    protected Setting(String id, Supplier<String> name) {
         this.id = id;
         this.name = name;
     }
@@ -18,7 +24,7 @@ public abstract class Setting {
     }
 
     public final String name() {
-        return name;
+        return name.get();
     }
 
     public abstract String display();
@@ -31,6 +37,10 @@ public abstract class Setting {
         private double value;
 
         public Number(String id, String name, double value, double min, double max, double step) {
+            this(id, () -> name, value, min, max, step);
+        }
+
+        public Number(String id, Supplier<String> name, double value, double min, double max, double step) {
             super(id, name);
             this.min = min;
             this.max = max;
