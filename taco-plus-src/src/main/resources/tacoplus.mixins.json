@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "net.tacoplus.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "MinecraftAccessor",
+    "EntityRenderDispatcherMixin",
+    "ParticleEngineMixin",
+    "FramerateLimitTrackerMixin",
+    "BlockEntityRenderDispatcherMixin",
+    "ImGuiManagerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

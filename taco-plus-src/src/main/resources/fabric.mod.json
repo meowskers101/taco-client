@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "tacoplus",
+  "version": "1.0.0+mc26.2",
+  "name": "Taco+",
+  "description": "Pathfinder, automation, utility and performance modules for Taco Client.",
+  "environment": "client",
+  "entrypoints": {
+    "taco": ["net.tacoplus.TacoPlusAddon"]
+  },
+  "mixins": ["tacoplus.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "taco": "*"
+  }
+}
